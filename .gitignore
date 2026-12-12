@@ -9,6 +9,8 @@
 .*.cmd
 Module.symvers
 modules.order
+Module.markers
+*.order
 
 # 本地发布备查
 dist/
@@ -17,3 +19,9 @@ dist/
 *.bak
 *.swp
 *~
+*.orig
+*.rej
+
+# 编辑器/IDE
+.vscode/
+.idea/
