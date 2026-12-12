@@ -5,19 +5,18 @@
 #include <linux/string.h>
 #include <uapi/asm-generic/errno.h>
 
-/* ------------------------------------------------------------------ */
-/* PROBE                                                               */
-/* ------------------------------------------------------------------ */
+/* PROBE */
 int rwdrv_handle_probe(void __user *ubuf, u64 total_len)
 {
     struct rwdrv_probe p;
-    u64 feat = RWDRV_FEAT_READ | RWDRV_FEAT_WRITE | RWDRV_FEAT_BATCH;
+    u64 feat = RWDRV_FEAT_READ | RWDRV_FEAT_WRITE | RWDRV_FEAT_BATCH |
+               RWDRV_FEAT_HWBP | RWDRV_FEAT_HIDE;
 
     memset(&p, 0, sizeof(p));
     p.magic        = RWDRV_MAGIC;
     p.struct_size  = sizeof(p);
-    p.version_code = (1u << 16) | (0u << 8) | 0u;
-    p.ver_major    = 1;
+    p.version_code = (2u << 16) | (0u << 8) | 0u;
+    p.ver_major    = 2;
     p.ver_minor    = 0;
     p.ver_patch    = 0;
     p.lockless     = 0;
@@ -25,15 +24,13 @@ int rwdrv_handle_probe(void __user *ubuf, u64 total_len)
     p.va_bits      = 48;
     p.tbi0         = 0;
     p.feature_mask = feat;
-    memcpy(p.version_str, "1.0.0", 6);
+    memcpy(p.version_str, "2.0.0", 6);
 
     if (g_ops.copy_to_user(ubuf, &p, sizeof(p))) return -EFAULT;
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* 单读 / 单写                                                         */
-/* ------------------------------------------------------------------ */
+/* Single read / write */
 static int handle_single(int write, void __user *ubuf, u64 total_len)
 {
     struct rwdrv_req req;
@@ -77,9 +74,7 @@ int rwdrv_handle_write(void __user *ubuf, u64 total_len)
     return handle_single(1, ubuf, total_len);
 }
 
-/* ------------------------------------------------------------------ */
-/* 批量读写：hdr | entries[count] | data(data_total)                    */
-/* ------------------------------------------------------------------ */
+/* Batch read/write: hdr | entries[count] | data(data_total) */
 static int handle_batch(int write, void __user *ubuf, u64 total_len)
 {
     struct rwdrv_batch_hdr hdr;
@@ -111,7 +106,6 @@ static int handle_batch(int write, void __user *ubuf, u64 total_len)
     data_off = sizeof(hdr) + hdr.count * sizeof(*ents);
 
     if (!write) {
-        /* 逐条读入连续数据区 */
         off = 0;
         for (i = 0; i < hdr.count; i++) {
             u64 sz = ents[i].size;
@@ -152,9 +146,26 @@ int rwdrv_handle_write_batch(void __user *ubuf, u64 total_len)
     return handle_batch(1, ubuf, total_len);
 }
 
-/* ------------------------------------------------------------------ */
-/* V2P / 区域枚举：第二阶段，当前返回 -EOPNOTSUPP                        */
-/* ------------------------------------------------------------------ */
+/* PID by name: degrades until task_struct offsets are verified. */
+int rwdrv_handle_get_pid_by_name(void __user *ubuf, u64 total_len)
+{
+    struct rwdrv_name_req req;
+    int pid = 0, rc;
+    u32 out;
+
+    if (total_len < sizeof(req)) return -EINVAL;
+    if (g_ops.copy_from_user(&req, ubuf, sizeof(req))) return -EFAULT;
+    req.name[sizeof(req.name) - 1] = '\0';
+
+    rc = rwdrv_task_by_name(req.name, &pid);
+    if (rc) return rc;
+
+    out = (u32)pid;
+    if (g_ops.copy_to_user(ubuf, &out, sizeof(out))) return -EFAULT;
+    return 0;
+}
+
+/* V2P / region enum: need mm_struct offsets; degrade until verified. */
 int rwdrv_handle_v2p(void __user *ubuf, u64 total_len)
 {
     (void)ubuf; (void)total_len;
