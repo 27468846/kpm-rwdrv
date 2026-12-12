@@ -47,21 +47,23 @@ jobs:
             kpm-rwdrv/kpm-rwdrv.kpm
             kpm-rwdrv/SHA256SUMS
 
-      - name: Publish v1.0.0 release
+      - name: Publish v2.0.0 release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: v1.0.0
+          tag_name: v2.0.0
+          name: v2.0.0
           body: |
-            ## kpm-rwdrv v1.0.0
+            ## kpm-rwdrv v2.0.0
 
-            KernelPatch cross-process memory read/write driver (KPM only).
+            KernelPatch cross-process memory R/W + HWBP observer + traces hide (KPM only).
 
             ### Capabilities
-            - Single read / write
-            - Batch read / write
+            - Single / batch read & write (`access_process_vm`)
+            - HWBP: register / unhook / enable / disable / query / override / auto-thread / skip
+            - Hide: maps line hide, ptrace HW-debug register spoof
             - Root-only (`uid 0`)
-            - Communication channel: `syscall(148, magic, buf, len)`
+            - Channel: `syscall(148, magic, buf, len)`
+            - V2P / region enum / process-list hide: protocol reserved, return `-EOPNOTSUPP`
 
             ### Assets
             - `kpm-rwdrv.kpm` — KPM module (aarch64, ET_REL)
