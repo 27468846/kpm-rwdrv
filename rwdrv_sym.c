@@ -28,10 +28,14 @@ int rwdrv_sym_init(void)
     g_ops.copy_from_user    = (void *)ksym2("_copy_from_user", "__copy_from_user");
     g_ops.copy_to_user      = (void *)ksym2("_copy_to_user", "__copy_to_user");
 
-    logki("rwdrv: find_task=%llx pid_nr=%llx access_vm=%llx c2u=%llx c4u=%llx\n",
+    /* Optional symbols: missing => related subsystem degrades to -EOPNOTSUPP. */
+    g_ops.get_task_mm       = (void *)ksym("get_task_mm");
+    g_ops.mmput             = (void *)ksym("mmput");
+
+    logki("rwdrv: find_task=%llx pid_nr=%llx access_vm=%llx c2u=%llx c4u=%llx get_mm=%llx mmput=%llx\n",
           (u64)g_ops.find_task_by_vpid, (u64)g_ops.task_pid_nr_ns,
           (u64)g_ops.access_process_vm, (u64)g_ops.copy_to_user,
-          (u64)g_ops.copy_from_user);
+          (u64)g_ops.copy_from_user, (u64)g_ops.get_task_mm, (u64)g_ops.mmput);
 
     if (!g_ops.access_process_vm || !g_ops.copy_from_user || !g_ops.copy_to_user) {
         logke("rwdrv: core symbols missing, abort\n");

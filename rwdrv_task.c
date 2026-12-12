@@ -21,3 +21,14 @@ int rwdrv_task_resolve(int pid, struct task_struct **out_task)
     *out_task = task;
     return 0;
 }
+
+/*
+ * Resolve PID by package/comm name. Walking the task list and reading
+ * task->comm needs task_struct offsets (differ between 5.10/5.15);
+ * degrade until offsets are verified on the dual GKI targets.
+ */
+int rwdrv_task_by_name(const char *name, int *out_pid)
+{
+    (void)name; (void)out_pid;
+    return -EOPNOTSUPP;
+}

@@ -18,7 +18,9 @@ CFLAGS := -nostdinc -Wall -Wno-unused-variable -Wno-unused-function \
           -mgeneral-regs-only -march=armv8-a \
           $(INCLUDE_FLAGS)
 
-SRCS := rwdrv_sym.c rwdrv_task.c rwdrv_mem.c rwdrv_proto.c chan_syscall.c kpm_main.c
+SRCS := rwdrv_sym.c rwdrv_task.c rwdrv_mem.c rwdrv_proto.c \
+        hwbp.c hide_maps.c hide_ptrace.c hide_task.c hide_core.c \
+        chan_syscall.c kpm_main.c
 OBJS := $(SRCS:.c=.o)
 
 .PHONY: all clean

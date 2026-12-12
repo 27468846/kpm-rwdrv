@@ -8,10 +8,10 @@
 #include "rwdrv.h"
 
 KPM_NAME("kpm-rwdrv");
-KPM_VERSION("1.0.0");
+KPM_VERSION("2.0.0");
 KPM_LICENSE("GPL");
 KPM_AUTHOR("doubao");
-KPM_DESCRIPTION("KernelPatch memory read/write driver (cross-process VM I/O)");
+KPM_DESCRIPTION("KernelPatch memory R/W + HWBP observer + traces hide (KPM)");
 
 static long rwdrv_module_init(const char *args, const char *event, void *__user reserved)
 {
@@ -23,23 +23,25 @@ static long rwdrv_module_init(const char *args, const char *event, void *__user 
     rc = rwdrv_sym_init();
     if (rc) return rc;
 
+    rwdrv_hwbp_init();
+    rwdrv_hide_init();
+
     rc = chan_syscall_install();
     if (rc) return rc;
 
-    logki("rwdrv: ready (read/write/batch; v2p/enum stage 2)\n");
+    logki("rwdrv: ready (rw/batch + hwbp + maps/ptrace hide)\n");
     return 0;
 }
 
 static long rwdrv_ctl0(const char *ctl_args, char *__user out_msg, int outlen)
 {
-    char buf[160];
+    char buf[192];
     int n;
 
     (void)ctl_args;
 
     n = snprintf(buf, sizeof(buf),
-                 "features=read|write|batch v2p=stage2 enum=stage2 access_vm=%llx root_only=1",
-                 (u64)g_ops.access_process_vm);
+                 "v=2.0.0 rw=1 batch=1 hwbp=1 hide=maps|ptrace v2p=opnotsupp enum=opnotsupp taskhide=opnotsupp root_only=1");
 
     if (n > 0 && g_ops.copy_to_user && outlen > 0) {
         int len = n < outlen ? n : outlen;
@@ -52,6 +54,8 @@ static long rwdrv_module_exit(void *__user reserved)
 {
     (void)reserved;
     chan_syscall_uninstall();
+    rwdrv_hide_cleanup();
+    rwdrv_hwbp_cleanup();
     logki("rwdrv: exit\n");
     return 0;
 }
