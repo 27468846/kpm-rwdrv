@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -41,5 +44,28 @@ jobs:
         with:
           name: kpm-rwdrv-kpm
           path: |
+            kpm-rwdrv/kpm-rwdrv.kpm
+            kpm-rwdrv/SHA256SUMS
+
+      - name: Publish v1.0.0 release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: v1.0.0
+          body: |
+            ## kpm-rwdrv v1.0.0
+
+            KernelPatch cross-process memory read/write driver (KPM only).
+
+            ### Capabilities
+            - Single read / write
+            - Batch read / write
+            - Root-only (`uid 0`)
+            - Communication channel: `syscall(148, magic, buf, len)`
+
+            ### Assets
+            - `kpm-rwdrv.kpm` — KPM module (aarch64, ET_REL)
+            - `SHA256SUMS` — checksum manifest
+          files: |
             kpm-rwdrv/kpm-rwdrv.kpm
             kpm-rwdrv/SHA256SUMS
