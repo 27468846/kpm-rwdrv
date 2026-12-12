@@ -1,5 +1,12 @@
 # kpm-rwdrv
 
+[![License: GPL-2.0-or-later](https://img.shields.io/badge/License-GPL--2.0--or--later-blue.svg)](LICENSE)
+[![Release v2.0.0](https://img.shields.io/badge/Release-v2.0.0-blue.svg)](https://github.com/27468846/kpm-rwdrv/releases/tag/v2.0.0)
+[![Platform](https://img.shields.io/badge/Platform-AArch64%20ARMv8--a-success.svg)](#)
+[![Build](https://github.com/27468846/kpm-rwdrv/actions/workflows/build.yml/badge.svg)](https://github.com/27468846/kpm-rwdrv/actions/workflows/build.yml)
+
+> SPDX-License-Identifier: GPL-2.0-or-later
+>
 > KernelPatch 内核态跨进程虚拟内存读写 / 调试驱动（KPM）。面向自己持有设备的逆向、排障与安全研究，提供跨进程 VM I/O、硬件断点观察与痕迹隐藏，不附带反作弊绕过或校验伪造能力。
 
 ## 能力矩阵
@@ -17,6 +24,29 @@
 | 进程 / 线程本体隐藏 | 🚧 降级 | 规则接口预留，链表摘除待双 GKI 偏移核对 |
 
 > 降级项不是失败：访问 `task_struct` / `mm_struct` 内部布局需要版本相关偏移，在 5.10 / 5.15 真机核对并回归前，模块返回 `-EOPNOTSUPP`，不硬编码猜测偏移以免崩溃。
+
+## 目录结构
+
+```
+kpm-rwdrv/
+├── rwdrv.h            # UAPI 结构 / 命令号 / 接口声明
+├── rwdrv_sym.c        # 内核符号解析 / g_ops 绑定
+├── rwdrv_task.c       # task 定位 / root 判断 / 按名取 PID(降级)
+├── rwdrv_mem.c        # 跨进程 VM 读写原语
+├── rwdrv_proto.c      # 协议分派: probe / 单读 / 单写 / 批量 / 降级命令
+├── hwbp.c             # HWBP 硬件断点观察子系统
+├── hide_maps.c        # maps 行隐藏
+├── hide_ptrace.c      # ptrace 调试寄存器伪装
+├── hide_task.c        # 本体隐藏规则表(降级)
+├── hide_core.c        # 隐藏子系统聚合 init / cleanup
+├── chan_syscall.c     # getresuid(148) 通信通道
+├── kpm_main.c         # KPM 入口 init / ctl0 / exit
+├── Makefile
+├── .github/workflows/build.yml
+├── README.md
+├── CHANGELOG.md
+└── LICENSE
+```
 
 ## 架构
 
@@ -125,3 +155,7 @@ make
 
 - **Stage 2**：核对 5.10 / 5.15 的 `mm_struct` / `task_struct` 偏移后，补齐 V2P 页表走查、VMA 区域枚举、按名遍历。
 - **Stage 3**：本体链表摘除（含 UAF 防护）、内核扫描与指针链解析；root 客户端与扫描/编辑界面。
+
+## 版本记录
+
+见 [CHANGELOG.md](CHANGELOG.md)。
