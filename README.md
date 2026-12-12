@@ -1,6 +1,6 @@
 # kpm-rwdrv
 
-> KernelPatch 内核态跨进程虚拟内存读写调试驱动（KPM）。面向自己持有设备的逆向、排障与安全研究，提供内核态跨进程 VM I/O，不附带反检测或绕过校验能力。
+> KernelPatch 内核态跨进程虚拟内存读写 / 调试驱动（KPM）。面向自己持有设备的逆向、排障与安全研究，提供跨进程 VM I/O、硬件断点观察与痕迹隐藏，不附带反作弊绕过或校验伪造能力。
 
 ## 能力矩阵
 
@@ -8,22 +8,33 @@
 |---|---|---|
 | 单地址读 / 写 | ✅ 可用 | `access_process_vm` 跨进程虚拟内存读写 |
 | 批量读 / 写 | ✅ 可用 | 批量条目 + 连续数据区 |
-| V2P（虚拟→物理） | 🚧 第二阶段 | 协议预留，当前返回 `-EOPNOTSUPP` |
-| 映射区域枚举 | 🚧 第二阶段 | 协议预留，当前返回 `-EOPNOTSUPP` |
-| 内核扫描 / 指针链 | 📋 路线图 | 第三阶段 |
+| HWBP 硬件断点观察 | ✅ 可用 | 注册/卸载/使能/失能/查询/改参/跳过原值/新线程自动覆盖 |
+| maps 行隐藏 | ✅ 可用 | hook `show_map_vma`，抹除匹配 VMA 行 |
+| ptrace 调试寄存器伪装 | ✅ 可用 | 拦截 `GETREGSET/SETREGSET`，对 HW 断点/观察点返回空账本 |
+| 按包名取 PID | 🚧 降级 | 协议预留，当前返回 `-EOPNOTSUPP` |
+| V2P（虚拟→物理） | 🚧 降级 | 协议预留，当前返回 `-EOPNOTSUPP` |
+| 映射区域枚举 | 🚧 降级 | 协议预留，当前返回 `-EOPNOTSUPP` |
+| 进程 / 线程本体隐藏 | 🚧 降级 | 规则接口预留，链表摘除待双 GKI 偏移核对 |
+
+> 降级项不是失败：访问 `task_struct` / `mm_struct` 内部布局需要版本相关偏移，在 5.10 / 5.15 真机核对并回归前，模块返回 `-EOPNOTSUPP`，不硬编码猜测偏移以免崩溃。
 
 ## 架构
 
 ```
 ┌─ Root 客户端（用户态）── 命令行 / JNI / AIDL，后续阶段
 ├─ 通信通道 ──────────── hook __NR_getresuid(148)，magic 命令分派
-└─ KPM 内核层 ────────── task 定位 · access_process_vm 读写 · 批量 I/O
+└─ KPM 内核层
+   ├─ task 定位 · access_process_vm 读写 · 批量 I/O
+   ├─ hwbp ─────────── perf breakpoint 注册 · 状态机监听返回 · 寄存器/内存 dump
+   ├─ hide_maps ─────── seq_file 行抹除
+   ├─ hide_ptrace ───── ptrace 假账本
+   └─ hide_task ─────── 本体隐藏规则表（偏移待核）
 ```
 
-- **读写原语**：`access_process_vm(task, addr, buf, len, gup_flags)`，由内核处理页表、缺页与 `mmap_lock`，避免在模块内硬编码 `mm_struct` 偏移。
-- **任务定位**：`find_task_by_vpid` 按 pid 解析 `task_struct`。
+- **读写原语**：`access_process_vm(task, addr, buf, len, gup_flags)`，由内核处理页表、缺页与锁，避免在模块内硬编码 `mm_struct` 偏移。
 - **权限**：仅允许 `uid 0` 调用，非 root 请求直接拒绝。
-- **内存**：复用 KP 自带分配器 `kp_malloc / kp_free`，不依赖 `kmalloc` 符号。
+- **内存**：复用 KP 自带分配器 `kp_malloc / kp_free`，不依赖 `kmalloc`/`vmalloc` 符号。
+- **符号降级**：可选内核符号（perf breakpoint、`show_map_vma`、`wake_up_new_task`、`task_tgid_nr` 等）经 `kallsyms` 动态解析，缺失时对应子系统返回 `-EOPNOTSUPP`，不阻断模块加载。
 
 ## 通信协议
 
@@ -37,29 +48,26 @@
 
 ### 命令号
 
-| magic | 命令 | 方向 |
+| magic | 命令 | 结构 / 方向 |
 |---|---|---|
 | `RWDRV_MAGIC` / `RWDRV_CMD_PROBE` | 版本探测 | 回包 `rwdrv_probe` |
-| `RWDRV_CMD_READ` | 单读 | 请求后紧跟数据缓冲（出） |
-| `RWDRV_CMD_WRITE` | 单写 | 请求后紧跟数据缓冲（入） |
-| `RWDRV_CMD_READ_BATCH` | 批量读 | `hdr` + `entries` + 数据区（出） |
-| `RWDRV_CMD_WRITE_BATCH` | 批量写 | `hdr` + `entries` + 数据区（入） |
-| `RWDRV_CMD_V2P_BATCH` | V2P 批量 | 预留，第二阶段 |
-| `RWDRV_CMD_ENUM_REGIONS` | 区域枚举 | 预留，第二阶段 |
+| `RWDRV_CMD_READ` / `WRITE` | 单读 / 单写 | `rwdrv_req` + 数据缓冲 |
+| `RWDRV_CMD_READ_BATCH` / `WRITE_BATCH` | 批量读写 | `batch_hdr` + `entries` + 数据区 |
+| `RWDRV_CMD_GET_PID_BY_NAME` | 按名取 PID | `rwdrv_name_req`，回包 u32（降级） |
+| `RWDRV_CMD_V2P_BATCH` | V2P 批量 | 降级 |
+| `RWDRV_CMD_ENUM_REGIONS` | 区域枚举 | 降级 |
+| `RWDRV_CMD_HWBP_HOOK` | 注册断点 | `rwdrv_hwbp_req` |
+| `RWDRV_CMD_HWBP_UNHOOK` | 卸载断点 | `rwdrv_addr_req` |
+| `RWDRV_CMD_HWBP_ENABLE` / `DISABLE` | 使能 / 失能 | `rwdrv_addr_req` |
+| `RWDRV_CMD_HWBP_QUERY` | 查询命中 | `rwdrv_hwbp_query`（双向） |
+| `RWDRV_CMD_HWBP_OVERRIDE` | 改参 / 跳过原值 | `rwdrv_hwbp_override` |
+| `RWDRV_CMD_HWBP_AUTO` | 新线程自动覆盖 | `rwdrv_hwbp_auto` |
+| `RWDRV_CMD_HWBP_SET_SKIP` | 跳过前 N 次命中 | `rwdrv_addr_req`（pid 槽放 skip_count） |
+| `RWDRV_CMD_MAPS_ADD` / `REMOVE` | maps 隐藏增删 | `rwdrv_maps_req` / `rwdrv_addr_req` |
+| `RWDRV_CMD_PTRACE_ENABLE` / `DISABLE` | ptrace 伪装开关 | `rwdrv_pid_req` |
+| `RWDRV_CMD_HIDE_PID` / `UNHIDE_PID` | 本体隐藏 | `rwdrv_pid_req`（降级） |
 
-### 结构布局（8 字节对齐，详见 `rwdrv.h`）
-
-**单请求 `rwdrv_req`（24B）**
-
-| 偏移 | 字段 | 说明 |
-|---|---|---|
-| 0x00 | `pid` | 目标进程 pid |
-| 0x08 | `addr` | 目标虚拟地址 |
-| 0x10 | `size` | 读写字节数 |
-
-**批量头 `rwdrv_batch_hdr`（24B）**：`pid` / `count` / `data_total`；**条目 `rwdrv_batch_entry`（16B）**：`addr` / `size`。
-
-数据区按条目顺序连续排布：`entry[0]` 数据 → `entry[1]` 数据 → …，总长 `data_total`。
+结构布局、字段与上限详见 `rwdrv.h`，全部 8 字节对齐。
 
 ### 协议上限
 
@@ -68,6 +76,8 @@
 | 单请求长度 | 64 MiB |
 | 批量条目数 | 65,536 |
 | 批量数据总长 | 128 MiB |
+| HWBP 每线程 | 6 执行断点 / 4 观察点（ARM64 硬件上限） |
+| 隐藏规则 PID 数 | 32 |
 
 ## 加载
 
@@ -95,7 +105,7 @@ make
 
 ### CI
 
-仓库自带 `.github/workflows/build.yml`：推送 main 后自动拉取 KernelPatch 头文件、交叉编译并上传 `.kpm` 与 `SHA256SUMS` 作为 artifact。
+仓库自带 `.github/workflows/build.yml`：推送 main 后自动拉取 KernelPatch 头文件、交叉编译、上传 `.kpm` 与 `SHA256SUMS`，并发布对应 Release。
 
 ## 兼容范围
 
@@ -105,12 +115,13 @@ make
 
 ## 边界与免责
 
-- 仅 `uid 0` 可调用；读写目标进程不绕过其自身的内存保护与服务端校验。
-- 本模块是通用调试基础设施，**不提供**反作弊隐藏、签名绕过、TEE/Keymint 证明伪造或服务端校验绕过。
+- 仅 `uid 0` 可调用；读写目标进程不绕过其自身内存保护与服务端校验。
+- 隐藏仅作用于可见层（maps 行、ptrace 读回的调试寄存器）；直接读内核链表 / 页表的检测仍可见。
+- 本模块是通用调试基础设施，**不提供**反作弊对抗、签名绕过、TEE/Keymint 证明伪造或服务端校验绕过。
 - 仅限用于你自己持有设备的逆向分析、排障与安全研究；不得用于未授权访问他人设备或流量。
-- V2P / 区域枚举尚未实现，调用返回 `-EOPNOTSUPP`，不要在客户端依赖这两项。
+- 降级项（V2P / 枚举 / 按名取 PID / 本体隐藏）调用返回 `-EOPNOTSUPP`，客户端不要在这些项上依赖行为。
 
 ## 路线图
 
-- **Stage 2**：V2P 页表走查（4K/16K 页、VA 位宽、TBI 去标签）、VMA 映射区域枚举。
-- **Stage 3**：内核扫描（多类型 / 范围 / 掩码 / 未知值）、指针链解析；root 客户端与扫描/编辑界面。
+- **Stage 2**：核对 5.10 / 5.15 的 `mm_struct` / `task_struct` 偏移后，补齐 V2P 页表走查、VMA 区域枚举、按名遍历。
+- **Stage 3**：本体链表摘除（含 UAF 防护）、内核扫描与指针链解析；root 客户端与扫描/编辑界面。
